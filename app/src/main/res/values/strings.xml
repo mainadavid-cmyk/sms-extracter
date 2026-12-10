@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SMS Exporter</string>
+    <string name="permission_explanation">This app requires read-only SMS permission to read existing messages from your device\'s SMS database and export them to a JSON file. It never modifies, deletes, marks as read, or sends messages, and works completely offline.</string>
+    <string name="permission_granted">SMS Read Permission: Granted</string>
+    <string name="permission_required">SMS Read Permission: Required</string>
+    <string name="btn_grant_permission">Grant SMS Permission</string>
+    <string name="btn_refresh_count">Refresh Count</string>
+    <string name="btn_export">Export Messages</string>
+    <string name="messages_count_loading">Messages found: Checking…</string>
+    <string name="messages_count_unknown">Messages found: --</string>
+    <string name="status_idle">Ready to export.</string>
+    <string name="status_exporting">Exporting messages…</string>
+</resources>
