@@ -15,6 +15,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
+import java.util.UUID;
 
 /**
  * Read-only SMS database extractor and streaming UTF-8 JSON exporter.
@@ -97,6 +98,7 @@ public final class SmsExporter {
 
             writer.beginObject();
             writer.name("schema_version").value(SCHEMA_VERSION);
+            writer.name("archive_id").value(UUID.randomUUID().toString());
             writer.name("exported_at").value(formatIsoUtcNow());
 
             writer.name("source");

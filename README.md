@@ -88,3 +88,21 @@ Output APK: `app/build/outputs/apk/debug/app-debug.apk`
 - `type`: `1` = inbox (received), `2` = sent, `3` = draft, `4` = outbox, `5` = failed, `6` = queued.
 - Nullable or ROM-absent columns are serialized as `null`.
 - `exported_count` is verified against `provider_count` before export completes.
+- `archive_id` (UUID) is included in new exports for duplicate-safe re-imports (legacy exports without `archive_id` are fingerprinted via SHA-256).
+
+## Importing SMS Backups (Android 4.4.2 / API 19)
+1. Tap **Import Messages** and select an exported `.json` backup.
+2. Review the **Import Preview** (source device, export date, incoming/outgoing/draft counts, invalid records, and any already-imported count).
+3. Tap **Confirm & Import** and approve the system prompt to temporarily set **SMS Exporter** as the default SMS app.
+   - While temporarily default, incoming SMS broadcasts are safely persisted to `Telephony.Sms.Inbox.CONTENT_URI` by `SmsDeliverReceiver`.
+4. After import finishes, approve the system prompt to **restore your previous default SMS app**.
+5. Duplicate prevention: `ImportLedgerDbHelper` (`sms_import_ledger.db`) records each imported `(archive_id, source_msg_key)` so re-importing the same file or resuming an interrupted import skips already-imported messages.
+
+### Validation Checklist (Test with a Small Backup First)
+- [ ] Import 1 incoming, 1 outgoing, and 1 draft message; verify direction & timestamps in stock Messaging app.
+- [ ] Import multiple messages from the same phone number; verify they group into one conversation thread.
+- [ ] Import Unicode/emoji and multiline message bodies.
+- [ ] Re-import the same file twice; verify duplicates are skipped via the ledger.
+- [ ] Decline the default SMS switch; verify import aborts without modifying the SMS database.
+- [ ] Verify the previous default SMS app is restored after import (or after an error).
+
