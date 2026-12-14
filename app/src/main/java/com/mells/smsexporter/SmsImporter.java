@@ -1,9 +1,11 @@
 package com.mells.smsexporter;
 
+import android.app.role.RoleManager;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.net.Uri;
+import android.os.Build;
 import android.provider.Telephony;
 import android.util.JsonReader;
 import android.util.JsonToken;
@@ -106,6 +108,17 @@ public final class SmsImporter {
         String serviceCenter;
         Integer locked;
         Integer errorCode;
+    }
+
+    public static boolean isDefaultSmsApp(Context context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            RoleManager rm = (RoleManager) context.getSystemService(Context.ROLE_SERVICE);
+            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_SMS)) {
+                return rm.isRoleHeld(RoleManager.ROLE_SMS);
+            }
+        }
+        String currentDefault = Telephony.Sms.getDefaultSmsPackage(context);
+        return context.getPackageName().equals(currentDefault);
     }
 
     private SmsImporter() {
@@ -236,9 +249,8 @@ public final class SmsImporter {
             ImportLedgerDbHelper ledger,
             ProgressListener listener
     ) throws IOException {
-        String pkg = context.getPackageName();
-        String currentDefault = Telephony.Sms.getDefaultSmsPackage(context);
-        if (!pkg.equals(currentDefault)) {
+        if (!isDefaultSmsApp(context)) {
+            String currentDefault = Telephony.Sms.getDefaultSmsPackage(context);
             throw new IOException("SMS Exporter is not the default SMS app (current: " + currentDefault + ").");
         }
 

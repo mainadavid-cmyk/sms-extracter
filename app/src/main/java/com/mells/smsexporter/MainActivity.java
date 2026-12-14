@@ -3,6 +3,8 @@ package com.mells.smsexporter;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.role.RoleManager;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -12,6 +14,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.provider.Telephony;
 import android.view.View;
 import android.widget.Button;
@@ -488,29 +491,47 @@ public class MainActivity extends Activity {
         }
         clearError();
 
-        String currentDefault = Telephony.Sms.getDefaultSmsPackage(this);
-        if (getPackageName().equals(currentDefault)) {
+        if (SmsImporter.isDefaultSmsApp(this)) {
             startImportExecution();
             return;
         }
 
+        String currentDefault = Telephony.Sms.getDefaultSmsPackage(this);
         savePreviousDefaultSmsPackage(currentDefault);
 
         new AlertDialog.Builder(this)
                 .setTitle("Temporary Default SMS App")
-                .setMessage("Android 4.4+ only allows the default SMS app to insert messages into the SMS database.\n\n"
+                .setMessage("Android only allows the default SMS app to insert messages into the SMS database.\n\n"
                         + "SMS Exporter will temporarily become your default SMS app, import the messages, and then prompt you to restore "
                         + (currentDefault != null ? currentDefault : "your previous messaging app") + ".")
                 .setPositiveButton("Continue", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
-                        Intent intent = new Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT);
-                        intent.putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, getPackageName());
-                        startActivityForResult(intent, REQ_SET_DEFAULT_SMS);
+                        requestBecomeDefaultSmsApp();
                     }
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private void requestBecomeDefaultSmsApp() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            RoleManager roleManager = (RoleManager) getSystemService(Context.ROLE_SERVICE);
+            if (roleManager == null || !roleManager.isRoleAvailable(RoleManager.ROLE_SMS)) {
+                showError("SMS role is not available on this device.");
+                return;
+            }
+            if (roleManager.isRoleHeld(RoleManager.ROLE_SMS)) {
+                startImportExecution();
+                return;
+            }
+            Intent roleIntent = roleManager.createRequestRoleIntent(RoleManager.ROLE_SMS);
+            startActivityForResult(roleIntent, REQ_SET_DEFAULT_SMS);
+        } else {
+            Intent intent = new Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT);
+            intent.putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, getPackageName());
+            startActivityForResult(intent, REQ_SET_DEFAULT_SMS);
+        }
     }
 
     private void startImportExecution() {
@@ -638,15 +659,35 @@ public class MainActivity extends Activity {
     }
 
     private void requestRestoreDefaultSms() {
-        String currentDefault = Telephony.Sms.getDefaultSmsPackage(this);
-        if (!getPackageName().equals(currentDefault)) {
+        if (!SmsImporter.isDefaultSmsApp(this)) {
             clearSavedPreviousDefaultSmsPackage();
             updateDefaultSmsWarningUi();
             return;
         }
 
-        String prevPkg = getSavedPreviousDefaultSmsPackage();
-        if (prevPkg != null && !prevPkg.isEmpty() && !prevPkg.equals(getPackageName())) {
+        final String prevPkg = getSavedPreviousDefaultSmsPackage();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Restore Default SMS App")
+                    .setMessage("Import is done. Android 10+ requires you to switch your default SMS app back in Default Apps settings.\n\n"
+                            + "Please select "
+                            + (prevPkg != null ? prevPkg : "your previous messaging app")
+                            + " as the default SMS app.")
+                    .setPositiveButton("Open Default Apps", new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            Intent intent = new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS);
+                            startActivityForResult(intent, REQ_RESTORE_DEFAULT_SMS);
+                        }
+                    })
+                    .setNegativeButton("Later", new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            updateDefaultSmsWarningUi();
+                        }
+                    })
+                    .show();
+        } else if (prevPkg != null && !prevPkg.isEmpty() && !prevPkg.equals(getPackageName())) {
             Intent intent = new Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT);
             intent.putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, prevPkg);
             startActivityForResult(intent, REQ_RESTORE_DEFAULT_SMS);
@@ -656,17 +697,18 @@ public class MainActivity extends Activity {
     }
 
     private void updateDefaultSmsWarningUi() {
-        String currentDefault = Telephony.Sms.getDefaultSmsPackage(this);
-        if (getPackageName().equals(currentDefault)) {
+        if (SmsImporter.isDefaultSmsApp(this)) {
             String prevPkg = getSavedPreviousDefaultSmsPackage();
             String msg = "WARNING: SMS Exporter is still set as your default SMS app.\n"
                     + "Please restore your previous messaging app"
                     + (prevPkg != null ? " (" + prevPkg + ")" : "")
                     + " using the button below, or manually in:\n"
-                    + "Settings -> More -> Default SMS app.";
+                    + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                            ? "Settings -> Apps -> Default apps -> SMS app."
+                            : "Settings -> More -> Default SMS app.");
             tvDefaultSmsWarning.setText(msg);
             tvDefaultSmsWarning.setVisibility(View.VISIBLE);
-            btnRestoreDefaultSms.setVisibility(prevPkg != null ? View.VISIBLE : View.GONE);
+            btnRestoreDefaultSms.setVisibility(View.VISIBLE);
         } else {
             tvDefaultSmsWarning.setVisibility(View.GONE);
             btnRestoreDefaultSms.setVisibility(View.GONE);
@@ -689,7 +731,7 @@ public class MainActivity extends Activity {
                 showError("File selection failed (result code " + resultCode + ").");
             }
         } else if (requestCode == REQ_SET_DEFAULT_SMS) {
-            if (getPackageName().equals(Telephony.Sms.getDefaultSmsPackage(this))) {
+            if (SmsImporter.isDefaultSmsApp(this)) {
                 updateDefaultSmsWarningUi();
                 startImportExecution();
             } else {
@@ -697,11 +739,12 @@ public class MainActivity extends Activity {
                 tvStatus.setText("Import cancelled.");
             }
         } else if (requestCode == REQ_RESTORE_DEFAULT_SMS) {
-            String nowDefault = Telephony.Sms.getDefaultSmsPackage(this);
-            if (!getPackageName().equals(nowDefault)) {
+            if (!SmsImporter.isDefaultSmsApp(this)) {
+                String nowDefault = Telephony.Sms.getDefaultSmsPackage(this);
                 clearSavedPreviousDefaultSmsPackage();
                 updateDefaultSmsWarningUi();
-                tvStatus.setText(tvStatus.getText() + "\nPrevious default SMS app restored: " + nowDefault);
+                tvStatus.setText(tvStatus.getText() + "\nPrevious default SMS app restored"
+                        + (nowDefault != null ? ": " + nowDefault : "."));
             } else {
                 updateDefaultSmsWarningUi();
             }
